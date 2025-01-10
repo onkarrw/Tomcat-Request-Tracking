@@ -31,6 +31,9 @@ public class RabbitEventQueue implements EventQueue {
 	@Override
 	public EventIngestMessage poll(long timeoutMs) {
 		Object payload = rabbitTemplate.receiveAndConvert(eventsQueue, timeoutMs);
-		return (EventIngestMessage) payload;
+		if (payload instanceof EventIngestMessage e) {
+			return e;
+		}
+		return null;
 	}
 }

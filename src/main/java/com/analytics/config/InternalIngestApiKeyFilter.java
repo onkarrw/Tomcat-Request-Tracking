@@ -33,7 +33,7 @@ public class InternalIngestApiKeyFilter implements Filter {
 			return;
 		}
 		String expectedKey = properties.getApiKey();
-		if (expectedKey != null) {
+		if (expectedKey != null && !expectedKey.isBlank()) {
 			String key = req.getHeader(HEADER);
 			if (key == null || !key.equals(expectedKey)) {
 				res.setStatus(HttpServletResponse.SC_UNAUTHORIZED);

@@ -1,0 +1,193 @@
+package com.analytics.security;
+
+import com.analytics.config.AnalyticsInternalIngestProperties;
+import com.analytics.config.AnalyticsOAuth2Properties;
+import com.nimbusds.jwt.JWTClaimsSet;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import java.io.IOException;
+import java.net.URI;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+@Component
+@ConditionalOnProperty(prefix = "analytics.oauth2", name = "enabled", havingValue = "true")
+public class JwtSessionEnforcementFilter extends OncePerRequestFilter {
+
+	private final AnalyticsOAuth2Properties properties;
+	private final JwtService jwtService;
+	private final AnalyticsInternalIngestProperties internalIngestProperties;
+	private final SecurityContextRepository securityContextRepository = new HttpSessionSecurityContextRepository();
+
+	public JwtSessionEnforcementFilter(
+			AnalyticsOAuth2Properties properties,
+			JwtService jwtService,
+			AnalyticsInternalIngestProperties internalIngestProperties) {
+		this.properties = properties;
+		this.jwtService = jwtService;
+		this.internalIngestProperties = internalIngestProperties;
+	}
+
+	@Override
+	protected void doFilterInternal(
+			HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+			throws ServletException, IOException {
+		if (shouldSkip(request)) {
+			filterChain.doFilter(request, response);
+			return;
+		}
+
+		String bearerJwt = readBearerToken(request);
+		String cookieJwt = readCookie(request, properties.getJwtCookieName());
+		HttpSession session = request.getSession(false);
+		String sessionJwt =
+				session == null ? null : (String) session.getAttribute(properties.getSessionJwtAttributeName());
+
+		String jwt = firstNonBlank(bearerJwt, sessionJwt, cookieJwt);
+		if (jwt == null || jwt.isBlank()) {
+			deny(request, response);
+			return;
+		}
+
+		if (sessionJwt != null
+				&& !sessionJwt.isBlank()
+				&& cookieJwt != null
+				&& !cookieJwt.isBlank()
+				&& !sessionJwt.equals(cookieJwt)) {
+			if (session != null) {
+				session.invalidate();
+			}
+			deny(request, response);
+			return;
+		}
+
+		try {
+			JWTClaimsSet claims = jwtService.parseAndVerify(jwt);
+			String subject = claims.getSubject();
+			var authentication =
+					new UsernamePasswordAuthenticationToken(subject, null, java.util.List.of(new SimpleGrantedAuthority("ROLE_USER")));
+			authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+			SecurityContext context = SecurityContextHolder.createEmptyContext();
+			context.setAuthentication(authentication);
+			SecurityContextHolder.setContext(context);
+			HttpSession syncSession = request.getSession(true);
+			syncSession.setAttribute(properties.getSessionJwtAttributeName(), jwt);
+			securityContextRepository.saveContext(context, request, response);
+		} catch (Exception e) {
+			HttpSession toKill = request.getSession(false);
+			if (toKill != null) {
+				toKill.invalidate();
+			}
+			deny(request, response);
+			return;
+		}
+
+		filterChain.doFilter(request, response);
+	}
+
+	private static String firstNonBlank(String a, String b, String c) {
+		if (a != null && !a.isBlank()) {
+			return a;
+		}
+		if (b != null && !b.isBlank()) {
+			return b;
+		}
+		if (c != null && !c.isBlank()) {
+			return c;
+		}
+		return null;
+	}
+
+	private static String readBearerToken(HttpServletRequest request) {
+		String h = request.getHeader("Authorization");
+		if (h == null) {
+			return null;
+		}
+		final String prefix = "Bearer ";
+		if (h.regionMatches(true, 0, prefix, 0, prefix.length())) {
+			String t = h.substring(prefix.length()).trim();
+			return t.isEmpty() ? null : t;
+		}
+		return null;
+	}
+
+	private boolean shouldSkip(HttpServletRequest request) {
+		String path = request.getRequestURI();
+		String contextPath = request.getContextPath();
+		if (contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath)) {
+			path = path.substring(contextPath.length());
+		}
+		if (!path.startsWith("/")) {
+			path = "/" + path;
+		}
+
+		if (path.equals("/login.html")
+				|| path.equals("/login")
+				|| path.startsWith("/oauth2/")
+				|| path.equals("/error")
+				|| path.equals("/health")
+				|| path.equals("/favicon.ico")) {
+			return true;
+		}
+
+		if (internalIngestProperties.isEnabled() && path.equals(internalIngestProperties.getPath())) {
+			return true;
+		}
+
+		try {
+			String callbackPath = URI.create(properties.getRedirectUri()).getPath();
+			if (callbackPath != null && path.equals(callbackPath)) {
+				return true;
+			}
+		} catch (Exception ignored) {
+			// fall through
+		}
+
+		return false;
+	}
+
+	private static String readCookie(HttpServletRequest request, String name) {
+		if (request.getCookies() == null) {
+			return null;
+		}
+		for (var c : request.getCookies()) {
+			if (name.equals(c.getName())) {
+				return c.getValue();
+			}
+		}
+		return null;
+	}
+
+	private void deny(HttpServletRequest request, HttpServletResponse response) throws IOException {
+		if (wantsJson(request)) {
+			response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+			response.setContentType("application/json");
+			response.getWriter().write("{\"error\":\"unauthorized\"}");
+			return;
+		}
+		response.sendRedirect("/login.html");
+	}
+
+	private boolean wantsJson(HttpServletRequest request) {
+		if (HttpMethod.GET.matches(request.getMethod())) {
+			String uri = request.getRequestURI();
+			if (uri.endsWith("/stats") || uri.contains("/events/recent") || uri.contains("/events/http-paths")) {
+				return true;
+			}
+		}
+		String accept = request.getHeader("Accept");
+		return accept != null && accept.contains("application/json");
+	}
+}

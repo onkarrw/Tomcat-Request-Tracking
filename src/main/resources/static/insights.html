@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Insights — mini-analytics</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; color: #1a1a1a; background: #f6f7f9; }
+    body { max-width: 72rem; margin: 2rem auto; padding: 0 1rem; }
+    h1 { font-size: 1.35rem; }
+    h2 { font-size: 1.05rem; margin-top: 2rem; border-bottom: 1px solid #e5e7eb; padding-bottom: 0.35rem; }
+    nav { margin-bottom: 1.5rem; font-size: 0.9rem; }
+    nav a { color: #2563eb; margin-right: 1rem; }
+    label { font-weight: 600; font-size: 0.8rem; margin-right: 0.5rem; }
+    select, button, input[type="text"], input[type="number"], input[type="search"], input[type="datetime-local"] {
+      padding: 0.35rem 0.5rem; border-radius: 6px; border: 1px solid #ccc; font: inherit;
+    }
+    input[type="datetime-local"] { min-width: 11rem; }
+    button { background: #2563eb; color: #fff; border-color: #2563eb; cursor: pointer; font-weight: 600; }
+    button:hover:not(:disabled) { background: #1d4ed8; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.btn-secondary { background: #fff; color: #1d4ed8; border: 1px solid #93c5fd; }
+    button.btn-secondary:hover:not(:disabled) { background: #eff6ff; }
+    table { width: 100%; border-collapse: collapse; background: #fff; font-size: 0.78rem; margin-top: 0.75rem; box-shadow: 0 0 0 1px #e5e7eb; border-radius: 6px; overflow: hidden; }
+    th, td { text-align: left; padding: 0.45rem 0.5rem; border-bottom: 1px solid #eee; vertical-align: top; }
+    th { background: #f9fafb; font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+    .muted { color: #6b7280; }
+    .err { color: #b91c1c; margin-top: 0.5rem; font-size: 0.85rem; }
+    .uri { word-break: break-all; max-width: 22rem; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-top: 0.75rem; }
+    .filter-panel { margin-top: 0.75rem; padding: 1rem; background: #fff; border-radius: 8px; box-shadow: 0 0 0 1px #e5e7eb; }
+    .filter-row { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; align-items: flex-end; margin-top: 0.65rem; }
+    .filter-row:first-of-type { margin-top: 0; }
+    .filter-field { display: flex; flex-direction: column; gap: 0.2rem; }
+    .filter-field label { margin: 0; font-size: 0.72rem; color: #374151; }
+    .filter-field.grow { flex: 1; min-width: 10rem; }
+    .filter-field.grow input { width: 100%; max-width: 32rem; }
+  </style>
+</head>
+<body>
+  <nav><strong>Insights</strong></nav>
+  <h1>Stored events &amp; traffic</h1>
+  <p class="muted">Reads from the database: recent rows and, for Tomcat traffic, which request paths were hit most often.</p>
+
+  <h2>Top request paths (Tomcat)</h2>
+  <p class="muted">From <code>GET /events/http-paths</code> — counts grouped by <code>http_request_uri</code> for <code>TOMCAT_HTTP</code>.</p>
+  <div id="pathsErr" class="err" hidden></div>
+  <table id="pathsTable">
+    <thead><tr><th>Hits</th><th>Request URI</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h2>Recent events</h2>
+  <p class="muted">From <code>GET /events/recent</code> — newest first, default <strong>last 2 hours</strong> (or <strong>All time</strong> below). Paginated (<code>page</code>, <code>limit</code>). Adjust filters, then <strong>Refresh</strong>.</p>
+  <div class="filter-panel">
+    <div class="filter-row">
+      <div class="filter-field">
+        <label for="eventFilter">eventType</label>
+        <select id="eventFilter">
+          <option value="">(all types)</option>
+          <option value="TOMCAT_HTTP">TOMCAT_HTTP</option>
+          <option value="PAGE_CLICK">PAGE_CLICK</option>
+          <option value="DATA_COLLECTION">DATA_COLLECTION</option>
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="limit">Page size</label>
+        <select id="limit">
+          <option>50</option>
+          <option selected>100</option>
+          <option>200</option>
+          <option>500</option>
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="httpStatus">HTTP status</label>
+        <input type="number" id="httpStatus" placeholder="e.g. 404" min="100" max="599" step="1" style="width:6rem" />
+      </div>
+      <div class="filter-field">
+        <label for="statusOp">Status match</label>
+        <select id="statusOp" title="When status is set: keep rows with this code, or exclude it">
+          <option value="eq">equals (keep)</option>
+          <option value="ne">not equals (exclude)</option>
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="minDurationMs">Duration &gt; (ms)</label>
+        <input type="number" id="minDurationMs" placeholder="e.g. 500" min="0" step="1" style="width:7rem" />
+      </div>
+    </div>
+    <div class="filter-row">
+      <div class="filter-field grow">
+        <label for="searchAny">Search anything</label>
+        <input type="search" id="searchAny" placeholder="URI, query string, type, userId, method, context, remote, or exact id / status / ms…" autocomplete="off" />
+      </div>
+    </div>
+    <div class="filter-row">
+      <div class="filter-field" style="flex-direction:row; align-items:center; gap:0.4rem;">
+        <input type="checkbox" id="allTime" style="width:auto" />
+        <label for="allTime" style="font-weight:600">All time</label>
+        <span class="muted" style="font-size:0.72rem">(ignore from/to; no default window)</span>
+      </div>
+    </div>
+    <div class="filter-row">
+      <div class="filter-field">
+        <label for="fromTime">From (local)</label>
+        <input type="datetime-local" id="fromTime" />
+      </div>
+      <div class="filter-field">
+        <label for="toTime">To (local)</label>
+        <input type="datetime-local" id="toTime" />
+      </div>
+      <div class="filter-field">
+        <label>&nbsp;</label>
+        <button type="button" id="reload">Refresh</button>
+      </div>
+    </div>
+  </div>
+  <div id="recentPager" class="muted" style="margin-top:0.6rem; display:flex; flex-wrap:wrap; gap:0.6rem 1rem; align-items:center; font-size:0.82rem;">
+    <span id="recentPagerInfo"></span>
+    <button type="button" class="btn-secondary" id="recentPrev">Previous</button>
+    <button type="button" class="btn-secondary" id="recentNext">Next</button>
+  </div>
+  <div id="recentErr" class="err" hidden></div>
+  <div style="overflow-x: auto;">
+    <table id="recentTable">
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>Type</th>
+          <th>userId</th>
+          <th>Method</th>
+          <th>URI</th>
+          <th>Status</th>
+          <th>ms</th>
+          <th>context</th>
+          <th>remote</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <script>
+    /**
+     * Data APIs require the app JWT. It is stored HttpOnly after OAuth (see Set-Cookie on /oauth2/callback);
+     * the browser sends it automatically with credentials: 'include' together with the Spring Session cookie.
+     * Optional: set sessionStorage.ANALYTICS_JWT (non-HttpOnly flows only) to also send Authorization: Bearer.
+     */
+    function displayAuthFetch(url, init = {}) {
+      const headers = new Headers(init.headers || {});
+      if (!headers.has('Accept')) {
+        headers.set('Accept', 'application/json');
+      }
+      const token = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('ANALYTICS_JWT') : null;
+      if (token && !headers.has('Authorization')) {
+        headers.set('Authorization', 'Bearer ' + token);
+      }
+      return fetch(url, { credentials: 'include', ...init, headers });
+    }
+
+    function esc(s) {
+      if (s == null || s === '') return '';
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+    function fmtTime(iso) {
+      if (!iso) return '';
+      try { return new Date(iso).toLocaleString(); } catch (e) { return iso; }
+    }
+
+    function localDateTimeToIso(value) {
+      if (value == null || String(value).trim() === '') return '';
+      const d = new Date(value);
+      if (Number.isNaN(d.getTime())) return '';
+      return d.toISOString();
+    }
+
+    function toDateTimeLocal(d) {
+      const pad = (n) => String(n).padStart(2, '0');
+      return (
+        d.getFullYear() +
+        '-' +
+        pad(d.getMonth() + 1) +
+        '-' +
+        pad(d.getDate()) +
+        'T' +
+        pad(d.getHours()) +
+        ':' +
+        pad(d.getMinutes())
+      );
+    }
+
+    function initRecentTwoHourWindow() {
+      const now = new Date();
+      const from = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+      document.getElementById('fromTime').value = toDateTimeLocal(from);
+      document.getElementById('toTime').value = toDateTimeLocal(now);
+    }
+
+    let recentPage = 0;
+
+    function buildRecentQuery() {
+      const params = new URLSearchParams();
+      params.set('limit', document.getElementById('limit').value);
+      params.set('page', String(recentPage));
+      const type = document.getElementById('eventFilter').value;
+      if (type) params.set('eventType', type);
+      const st = document.getElementById('httpStatus').value.trim();
+      if (st !== '') {
+        params.set('httpStatus', st);
+        params.set('statusOp', document.getElementById('statusOp').value);
+      }
+      const minMs = document.getElementById('minDurationMs').value.trim();
+      if (minMs !== '') params.set('minDurationMs', minMs);
+      const any = document.getElementById('searchAny').value.trim();
+      if (any !== '') params.set('search', any);
+      if (document.getElementById('allTime').checked) {
+        params.set('allTime', 'true');
+      } else {
+        const fromIso = localDateTimeToIso(document.getElementById('fromTime').value);
+        if (fromIso) params.set('from', fromIso);
+        const toIso = localDateTimeToIso(document.getElementById('toTime').value);
+        if (toIso) params.set('to', toIso);
+      }
+      return params.toString();
+    }
+
+    async function loadPaths() {
+      const err = document.getElementById('pathsErr');
+      const tbody = document.querySelector('#pathsTable tbody');
+      err.hidden = true;
+      tbody.innerHTML = '<tr><td colspan="2" class="muted">Loading…</td></tr>';
+      try {
+        const res = await displayAuthFetch('/events/http-paths?limit=50');
+        if (!res.ok) throw new Error(res.status + ' ' + res.statusText);
+        const data = await res.json();
+        tbody.innerHTML = '';
+        if (!data.length) {
+          tbody.innerHTML = '<tr><td colspan="2" class="muted">No TOMCAT_HTTP paths yet.</td></tr>';
+          return;
+        }
+        for (const row of data) {
+          const tr = document.createElement('tr');
+          tr.innerHTML = '<td class="num">' + esc(row.hits) + '</td><td class="uri">' + esc(row.requestUri) + '</td>';
+          tbody.appendChild(tr);
+        }
+      } catch (e) {
+        err.textContent = String(e.message || e);
+        err.hidden = false;
+        tbody.innerHTML = '';
+      }
+    }
+
+    function updateRecentPager(body) {
+      const info = document.getElementById('recentPagerInfo');
+      const tp = Math.max(1, body.totalPages | 0);
+      const p = (body.page | 0) + 1;
+      const win =
+        body.allTime
+          ? 'all time'
+          : body.effectiveFrom && body.effectiveTo
+            ? fmtTime(body.effectiveFrom) + ' → ' + fmtTime(body.effectiveTo)
+            : 'default window';
+      info.textContent =
+        'Page ' +
+        p +
+        ' / ' +
+        tp +
+        ' · ' +
+        (body.totalElements | 0) +
+        ' events · window: ' +
+        win;
+      document.getElementById('recentPrev').disabled = !!body.first;
+      document.getElementById('recentNext').disabled = !!body.last;
+    }
+
+    async function loadRecent() {
+      const err = document.getElementById('recentErr');
+      const tbody = document.querySelector('#recentTable tbody');
+      err.hidden = true;
+      tbody.innerHTML = '<tr><td colspan="9" class="muted">Loading…</td></tr>';
+      try {
+        const url = '/events/recent?' + buildRecentQuery();
+        const res = await displayAuthFetch(url);
+        if (!res.ok) throw new Error(res.status + ' ' + res.statusText);
+        const body = await res.json();
+        const data = body.content || [];
+        updateRecentPager(body);
+        tbody.innerHTML = '';
+        if (!data.length) {
+          tbody.innerHTML = '<tr><td colspan="9" class="muted">No rows on this page.</td></tr>';
+          return;
+        }
+        for (const row of data) {
+          const tr = document.createElement('tr');
+          tr.innerHTML =
+            '<td>' + esc(fmtTime(row.timestamp)) + '</td>' +
+            '<td>' + esc(row.eventType) + '</td>' +
+            '<td>' + esc(row.userId) + '</td>' +
+            '<td>' + esc(row.httpMethod) + '</td>' +
+            '<td class="uri">' + esc(row.httpRequestUri) + '</td>' +
+            '<td class="num">' + esc(row.httpStatus) + '</td>' +
+            '<td class="num">' + esc(row.httpDurationMs) + '</td>' +
+            '<td>' + esc(row.httpContextPath) + '</td>' +
+            '<td>' + esc(row.httpRemoteAddr) + '</td>';
+          tbody.appendChild(tr);
+        }
+      } catch (e) {
+        err.textContent = String(e.message || e);
+        err.hidden = false;
+        tbody.innerHTML = '';
+      }
+    }
+
+    document.getElementById('reload').addEventListener('click', () => {
+      recentPage = 0;
+      loadPaths();
+      loadRecent();
+    });
+    document.getElementById('recentPrev').addEventListener('click', () => {
+      if (recentPage > 0) {
+        recentPage--;
+        loadRecent();
+      }
+    });
+    document.getElementById('recentNext').addEventListener('click', () => {
+      recentPage++;
+      loadRecent();
+    });
+    document.getElementById('allTime').addEventListener('change', (ev) => {
+      document.getElementById('fromTime').disabled = ev.target.checked;
+      document.getElementById('toTime').disabled = ev.target.checked;
+      if (!ev.target.checked) {
+        initRecentTwoHourWindow();
+      }
+    });
+    document.getElementById('searchAny').addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        recentPage = 0;
+        loadRecent();
+      }
+    });
+    initRecentTwoHourWindow();
+    loadPaths();
+    loadRecent();
+  </script>
+</body>
+</html>

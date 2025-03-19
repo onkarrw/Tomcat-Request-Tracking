@@ -76,6 +76,7 @@ public class NimbusOAuth2FlowService {
 			throws Exception {
 		HttpSession session = request.getSession(true);
 		String expected = (String) session.getAttribute(OAuth2SessionKeys.OAUTH_STATE);
+		session.removeAttribute(OAuth2SessionKeys.OAUTH_STATE);
 				if (expected == null || state == null || !expected.equals(state)) {
 			throw new SecurityException("Invalid OAuth state");
 		}

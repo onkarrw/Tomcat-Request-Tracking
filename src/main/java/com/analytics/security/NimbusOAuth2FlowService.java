@@ -127,7 +127,6 @@ public class NimbusOAuth2FlowService {
 				.path("/")
 				.httpOnly(true)
 				.secure(properties.isCookieSecure())
-				.sameSite("Lax")
 				.maxAge(properties.getJwtTtl())
 				.build();
 		response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());

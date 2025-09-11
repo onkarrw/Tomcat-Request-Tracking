@@ -44,11 +44,6 @@ public class RestExceptionHandler {
 	public ResponseEntity<Map<String, String>> handleMissingParameter(MissingServletRequestParameterException ex) {
 		return ResponseEntity.status(HttpStatus.BAD_REQUEST)
 				.body(Map.of(
-						"error",
-						"validation_failed",
-						"parameter",
-						ex.getParameterName(),
-						"message",
-						ex.getMessage()));
+						"error", "bad_request"));
 	}
 }

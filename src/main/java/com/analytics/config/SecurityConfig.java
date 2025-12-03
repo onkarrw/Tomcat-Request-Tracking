@@ -12,6 +12,11 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.crypto.password.NoOpPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -41,11 +46,11 @@ public class SecurityConfig {
 		if (internalIngestProperties.isEnabled()) {
 			csrfIgnore.add(internalIngestProperties.getPath());
 		}
-		http.csrf(csrf -> csrf.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
-				.ignoringRequestMatchers(csrfIgnore.toArray(String[]::new)));
-
+//		http.csrf(csrf -> csrf.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+//				.ignoringRequestMatchers(csrfIgnore.toArray(String[]::new)));
+		http.csrf(AbstractHttpConfigurer::disable);
 		http.authorizeHttpRequests(auth -> {
-			auth.requestMatchers("/login.html", "/login", "/oauth2/**", "/error", "/health", "/favicon.ico")
+			auth.requestMatchers("/login.html", "/loginWithCreds", "/login", "/oauth2/**", "/error", "/health", "/favicon.ico")
 					.permitAll();
 			if (internalIngestProperties.isEnabled()) {
 				auth.requestMatchers(HttpMethod.POST, internalIngestProperties.getPath()).permitAll();
@@ -57,7 +62,6 @@ public class SecurityConfig {
 		});
 
 		http.exceptionHandling(ex -> ex.authenticationEntryPoint(authenticationEntryPoint()));
-
 		jwtSessionEnforcementFilter.ifAvailable(f -> http.addFilterBefore(f, AuthorizationFilter.class));
 
 		return http.build();

@@ -1,4 +1,4 @@
-package com.analytics.controller;
+package com.analytics.controller.Auth;
 
 import com.analytics.security.NimbusOAuth2FlowService;
 import com.nimbusds.oauth2.sdk.ParseException;

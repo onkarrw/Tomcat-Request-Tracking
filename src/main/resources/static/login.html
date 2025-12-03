@@ -5,29 +5,166 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Sign in — mini-analytics</title>
   <style>
-    :root { font-family: system-ui, sans-serif; color: #1a1a1a; background: #f6f7f9; }
-    body { max-width: 28rem; margin: 3rem auto; padding: 0 1rem; }
-    h1 { font-size: 1.35rem; }
-    a.button {
-      display: inline-block; margin-top: 1.25rem; padding: 0.6rem 1.1rem;
-      background: #2563eb; color: #fff !important; text-decoration: none;
-      border-radius: 6px; font-weight: 600;
+    :root {
+      font-family: system-ui, sans-serif;
+      color: #1a1a1a;
+      background: #f6f7f9;
     }
-    a.button:hover { background: #1d4ed8; }
-    .err { color: #b91c1c; font-size: 0.9rem; margin-top: 0.75rem; }
-    .hint { font-size: 0.85rem; color: #555; margin-top: 1rem; line-height: 1.45; }
+
+    body {
+      max-width: 28rem;
+      margin: 3rem auto;
+      padding: 0 1rem;
+    }
+
+    h1 {
+      font-size: 1.35rem;
+    }
+
+    form {
+      margin-top: 1.5rem;
+    }
+
+    label {
+      display: block;
+      margin-top: 1rem;
+      font-weight: 600;
+    }
+
+    input {
+      width: 100%;
+      padding: 0.65rem;
+      margin-top: 0.35rem;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      box-sizing: border-box;
+      font-size: 1rem;
+    }
+
+    button,
+    a.button {
+      display: inline-block;
+      width: 100%;
+      margin-top: 1rem;
+      padding: 0.7rem;
+      border: none;
+      border-radius: 6px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      text-decoration: none;
+      box-sizing: border-box;
+    }
+
+    button {
+      background: #16a34a;
+      color: white;
+    }
+
+    button:hover {
+      background: #15803d;
+    }
+
+    a.button {
+      background: #2563eb;
+      color: white !important;
+    }
+
+    a.button:hover {
+      background: #1d4ed8;
+    }
+
+    .divider {
+      text-align: center;
+      margin: 1.5rem 0;
+      color: #666;
+      position: relative;
+    }
+
+    .divider::before,
+    .divider::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      width: 40%;
+      border-top: 1px solid #ccc;
+    }
+
+    .divider::before {
+      left: 0;
+    }
+
+    .divider::after {
+      right: 0;
+    }
+
+    .err {
+      color: #b91c1c;
+      font-size: 0.9rem;
+      margin-top: 0.75rem;
+    }
+
+    .hint {
+      font-size: 0.85rem;
+      color: #555;
+      margin-top: 1rem;
+      line-height: 1.45;
+    }
   </style>
 </head>
 <body>
-  <h1>mini-analytics</h1>
-  <p>Sign in with your identity provider (OAuth 2.0 authorization code flow).</p>
-  <a class="button" href="/oauth2/authorization">Continue with OAuth</a>
-  <p id="err" class="err"></p>
-  <p class="hint">Requires <code>analytics.oauth2.enabled=true</code> and valid client / endpoints in <code>application.properties</code>. Register redirect URI <code>http://localhost:8080/oauth2/callback</code> (or your configured value) with the IdP.</p>
-  <script>
-    const p = new URLSearchParams(location.search);
-    const e = p.get('error');
-    if (e) document.getElementById('err').textContent = 'Error: ' + e;
-  </script>
+
+<h1>mini-analytics</h1>
+<p>Sign in using your username/password or OAuth.</p>
+
+<!-- Username/Password Login -->
+<form action="/loginWithCreds" method="post">
+
+  <label for="username">Username</label>
+  <input
+          type="text"
+          id="username"
+          name="username"
+          placeholder="Enter username"
+          required>
+
+  <label for="password">Password</label>
+  <input
+          type="password"
+          id="password"
+          name="password"
+          placeholder="Enter password"
+          required>
+
+  <button type="submit">Sign In</button>
+
+</form>
+
+<div class="divider">OR</div>
+
+<!-- OAuth Login -->
+<a class="button" href="/oauth2/authorization">
+  Continue with OAuth
+</a>
+
+<p id="err" class="err"></p>
+
+<p class="hint">
+  Requires <code>analytics.oauth2.enabled=true</code> and valid client/endpoints in
+  <code>application.properties</code>.
+  Register redirect URI
+  <code>http://localhost:8080/oauth2/callback</code>
+  (or your configured value) with the IdP.
+</p>
+
+<script>
+  const p = new URLSearchParams(location.search);
+  const e = p.get('error');
+  if (e) {
+    document.getElementById('err').textContent = 'Error: ' + e;
+  }
+</script>
+
 </body>
 </html>

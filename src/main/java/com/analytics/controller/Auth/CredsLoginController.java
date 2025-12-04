@@ -53,7 +53,7 @@ public class CredsLoginController {
             if (username.equals("admin") && password.equals("admin")) {
                 Map<String, Object> extra = new HashMap<>();
                 setTokenInSession(username, extra, request, response);
-                response.sendRedirect("/insight.html");
+                response.sendRedirect("/insights.html");
             } else {
                 throw new InvalidCredentialsException("Username or Password is wrong");
             }

@@ -10,10 +10,8 @@
 	<description>Catalina Valve: publishes TOMCAT_HTTP events to RabbitMQ (same exchange as mini-analytics)</description>
 
 	<properties>
-		<maven.compiler.release>17</maven.compiler.release>
-		<!-- Default: Tomcat 9 (javax.servlet). For Tomcat 10+: set tomcat.version to 10.1.x and use jakarta.servlet in the valve source. -->
+		<maven.compiler.release>25</maven.compiler.release>
 		<tomcat.version>9.0.98</tomcat.version>
-		<!-- mini-analytics: same file Spring Boot loads at runtime; baked into META-INF/analytics-valve.properties at valve build time -->
 		<analytics.application.properties>${project.basedir}/../src/main/resources/application.properties</analytics.application.properties>
 	</properties>
 

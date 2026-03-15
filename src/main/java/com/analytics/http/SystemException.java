@@ -1,5 +1,8 @@
 package com.analytics.http;
 
+import lombok.Getter;
+
+@Getter
 public class SystemException extends RuntimeException {
 
 	private final SystemErrorCode errorCode;
@@ -11,11 +14,4 @@ public class SystemException extends RuntimeException {
 		this.httpStatusCode = httpStatusCode;
 	}
 
-	public SystemErrorCode getErrorCode() {
-		return errorCode;
-	}
-
-	public Integer getHttpStatusCode() {
-		return httpStatusCode;
-	}
 }

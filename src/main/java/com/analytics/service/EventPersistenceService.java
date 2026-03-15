@@ -14,7 +14,7 @@ public class EventPersistenceService {
 	private final EventRepository eventRepository;
 
 	@Transactional
-	public Event persistFromMessage(EventIngestMessage message) {
+	public void persistFromMessage(EventIngestMessage message) {
 		Event event = new Event();
 		event.setEventType(message.eventType());
 		event.setUserId(message.userId());
@@ -26,6 +26,6 @@ public class EventPersistenceService {
 		event.setHttpDurationMs(message.httpDurationMs());
 		event.setHttpContextPath(message.httpContextPath());
 		event.setHttpRemoteAddr(message.httpRemoteAddr());
-		return eventRepository.save(event);
+		eventRepository.save(event);
 	}
 }

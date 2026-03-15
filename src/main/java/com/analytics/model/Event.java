@@ -38,7 +38,7 @@ public class Event {
 	@Column(name = "event_type", nullable = false, length = 128)
 	private String eventType;
 
-	@Column(name = "user_id", nullable = false, length = 255)
+	@Column(name = "user_id", nullable = false)
 	private String userId;
 
 	@Column(name = "event_timestamp", nullable = false)
@@ -61,7 +61,7 @@ public class Event {
 	@Column(name = "http_duration_ms")
 	private Long httpDurationMs;
 
-	@Column(name = "http_context_path", length = 255)
+	@Column(name = "http_context_path")
 	private String httpContextPath;
 
 	@Column(name = "http_remote_addr", length = 64)

@@ -1,8 +1,9 @@
 package com.analytics.config;
 
+import com.analytics.constant.AppConstants;
+import com.analytics.security.JwtSessionEnforcementFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
@@ -12,16 +13,9 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
-import org.springframework.security.crypto.password.NoOpPasswordEncoder;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
-import org.springframework.security.web.AuthenticationEntryPoint;
-import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
-import com.analytics.security.JwtSessionEnforcementFilter;
 
 @Configuration
 @EnableWebSecurity
@@ -46,16 +40,27 @@ public class SecurityConfig {
 		if (internalIngestProperties.isEnabled()) {
 			csrfIgnore.add(internalIngestProperties.getPath());
 		}
-//		http.csrf(csrf -> csrf.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
-//				.ignoringRequestMatchers(csrfIgnore.toArray(String[]::new)));
+		//		http.csrf(csrf -> csrf.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+		//				.ignoringRequestMatchers(csrfIgnore.toArray(String[]::new)));
 		http.csrf(AbstractHttpConfigurer::disable);
 		http.authorizeHttpRequests(auth -> {
-			auth.requestMatchers("/login.html", "/loginWithCreds", "/login", "/oauth2/**", "/error", "/health", "/favicon.ico")
+			auth.requestMatchers(
+							AppConstants.PATH_LOGIN_HTML,
+							AppConstants.PATH_LOGIN_WITH_CREDS,
+							AppConstants.PATH_LOGIN,
+							"/oauth2/**",
+							AppConstants.PATH_ERROR,
+							AppConstants.PATH_HEALTH,
+							AppConstants.PATH_FAVICON)
 					.permitAll();
 			if (internalIngestProperties.isEnabled()) {
 				auth.requestMatchers(HttpMethod.POST, internalIngestProperties.getPath()).permitAll();
 			}
-			auth.requestMatchers(HttpMethod.GET, "/stats", "/events/recent", "/events/http-paths")
+			auth.requestMatchers(
+							HttpMethod.GET,
+							AppConstants.PATH_STATS,
+							AppConstants.PATH_EVENTS_RECENT,
+							AppConstants.PATH_EVENTS_HTTP_PATHS)
 					.authenticated();
 			auth.requestMatchers("/*.html").authenticated();
 			auth.anyRequest().authenticated();
@@ -68,25 +73,29 @@ public class SecurityConfig {
 	}
 
 	private AuthenticationEntryPoint authenticationEntryPoint() {
-		return (HttpServletRequest request, HttpServletResponse response, org.springframework.security.core.AuthenticationException authException) -> {
+		return (HttpServletRequest request,
+				HttpServletResponse response,
+				org.springframework.security.core.AuthenticationException authException) -> {
 			if (wantsJson(request)) {
 				response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-				response.setContentType("application/json");
-				response.getWriter().write("{\"error\":\"unauthorized\"}");
+				response.setContentType(AppConstants.CONTENT_TYPE_JSON);
+				response.getWriter().write(AppConstants.UNAUTHORIZED_JSON);
 				return;
 			}
-			response.sendRedirect("/login.html");
+			response.sendRedirect(AppConstants.PATH_LOGIN_HTML);
 		};
 	}
 
 	private boolean wantsJson(HttpServletRequest request) {
 		if (HttpMethod.GET.matches(request.getMethod())) {
 			String uri = request.getRequestURI();
-			if (uri.endsWith("/stats") || uri.contains("/events/recent") || uri.contains("/events/http-paths")) {
+			if (uri.endsWith(AppConstants.PATH_STATS)
+					|| uri.contains(AppConstants.PATH_EVENTS_RECENT)
+					|| uri.contains(AppConstants.PATH_EVENTS_HTTP_PATHS)) {
 				return true;
 			}
 		}
-		String accept = request.getHeader("Accept");
-		return accept != null && accept.contains("application/json");
+		String accept = request.getHeader(AppConstants.ACCEPT_HEADER);
+		return accept != null && accept.contains(AppConstants.CONTENT_TYPE_JSON);
 	}
 }

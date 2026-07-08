@@ -1,6 +1,8 @@
 package com.analytics.security;
 
 import com.analytics.config.AnalyticsOAuth2Properties;
+import com.analytics.exception.BusinessException;
+import com.analytics.http.SystemErrorCode;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.MACSigner;
@@ -12,8 +14,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Map;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 public class JwtService {
 
@@ -57,7 +62,12 @@ public class JwtService {
 			jwt.sign(new MACSigner(secretBytes));
 			return jwt.serialize();
 		} catch (Exception e) {
-			throw new IllegalStateException("Failed to sign JWT", e);
+			log.error("Failed to sign JWT for subject={}", subject, e);
+			throw new BusinessException(
+					"Failed to sign JWT",
+					SystemErrorCode.JWT_SIGNING_FAILED,
+					HttpStatus.INTERNAL_SERVER_ERROR.value(),
+					e);
 		}
 	}
 
@@ -68,19 +78,30 @@ public class JwtService {
 		SignedJWT sjwt = SignedJWT.parse(token);
 		try {
 			if (!sjwt.verify(new MACVerifier(secretBytes))) {
-				throw new SecurityException("Invalid JWT signature");
+				throw new BusinessException(
+						"Invalid JWT signature",
+						SystemErrorCode.JWT_INVALID,
+						HttpStatus.UNAUTHORIZED.value());
 			}
+		} catch (BusinessException e) {
+			throw e;
 		} catch (Exception e) {
-			throw new SecurityException("JWT verification failed", e);
+			throw new BusinessException(
+					"JWT verification failed",
+					SystemErrorCode.JWT_INVALID,
+					HttpStatus.UNAUTHORIZED.value(),
+					e);
 		}
 		JWTClaimsSet claims = sjwt.getJWTClaimsSet();
 		Date exp = claims.getExpirationTime();
 		if (exp != null && exp.before(new Date())) {
-			throw new SecurityException("JWT expired");
+			throw new BusinessException(
+					"JWT expired", SystemErrorCode.JWT_INVALID, HttpStatus.UNAUTHORIZED.value());
 		}
 		String iss = claims.getIssuer();
 		if (iss == null || !iss.equals(properties.getIssuer())) {
-			throw new SecurityException("Invalid JWT issuer");
+			throw new BusinessException(
+					"Invalid JWT issuer", SystemErrorCode.JWT_INVALID, HttpStatus.UNAUTHORIZED.value());
 		}
 		return claims;
 	}

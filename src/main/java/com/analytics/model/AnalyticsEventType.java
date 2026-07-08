@@ -6,6 +6,5 @@ package com.analytics.model;
 public enum AnalyticsEventType {
 	PAGE_CLICK,
 	DATA_COLLECTION,
-	/** Server-wide HTTP access (e.g. Tomcat Valve → /internal/ingest). */
 	TOMCAT_HTTP
 }

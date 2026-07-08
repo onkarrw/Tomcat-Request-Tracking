@@ -2,6 +2,7 @@ package com.analytics.security;
 
 import com.analytics.config.AnalyticsInternalIngestProperties;
 import com.analytics.config.AnalyticsOAuth2Properties;
+import com.analytics.constant.AppConstants;
 import com.nimbusds.jwt.JWTClaimsSet;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -10,6 +11,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import java.net.URI;
+import java.util.List;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -22,6 +25,7 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+@Slf4j
 @Component
 @ConditionalOnProperty(prefix = "analytics.oauth2", name = "enabled", havingValue = "true")
 public class JwtSessionEnforcementFilter extends OncePerRequestFilter {
@@ -66,6 +70,7 @@ public class JwtSessionEnforcementFilter extends OncePerRequestFilter {
 				&& cookieJwt != null
 				&& !cookieJwt.isBlank()
 				&& !sessionJwt.equals(cookieJwt)) {
+			log.warn("Session/cookie JWT mismatch; invalidating session");
 			if (session != null) {
 				session.invalidate();
 			}
@@ -76,8 +81,8 @@ public class JwtSessionEnforcementFilter extends OncePerRequestFilter {
 		try {
 			JWTClaimsSet claims = jwtService.parseAndVerify(jwt);
 			String subject = claims.getSubject();
-			var authentication =
-					new UsernamePasswordAuthenticationToken(subject, null, java.util.List.of(new SimpleGrantedAuthority("ROLE_USER")));
+			var authentication = new UsernamePasswordAuthenticationToken(
+					subject, null, List.of(new SimpleGrantedAuthority(AppConstants.ROLE_USER)));
 			authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 			SecurityContext context = SecurityContextHolder.createEmptyContext();
 			context.setAuthentication(authentication);
@@ -86,6 +91,7 @@ public class JwtSessionEnforcementFilter extends OncePerRequestFilter {
 			syncSession.setAttribute(properties.getSessionJwtAttributeName(), jwt);
 			securityContextRepository.saveContext(context, request, response);
 		} catch (Exception e) {
+			log.warn("JWT verification failed: {}", e.getMessage());
 			HttpSession toKill = request.getSession(false);
 			if (toKill != null) {
 				toKill.invalidate();
@@ -115,9 +121,8 @@ public class JwtSessionEnforcementFilter extends OncePerRequestFilter {
 		if (h == null) {
 			return null;
 		}
-		final String prefix = "Bearer ";
-		if (h.regionMatches(true, 0, prefix, 0, prefix.length())) {
-			String t = h.substring(prefix.length()).trim();
+		if (h.regionMatches(true, 0, AppConstants.BEARER_PREFIX, 0, AppConstants.BEARER_PREFIX.length())) {
+			String t = h.substring(AppConstants.BEARER_PREFIX.length()).trim();
 			return t.isEmpty() ? null : t;
 		}
 		return null;
@@ -133,12 +138,13 @@ public class JwtSessionEnforcementFilter extends OncePerRequestFilter {
 			path = "/" + path;
 		}
 
-		if (path.equals("/login.html")
-				|| path.equals("/login")
-				|| path.startsWith("/oauth2/")
-				|| path.equals("/error")
-				|| path.equals("/health")
-				|| path.equals("/favicon.ico")) {
+		if (path.equals(AppConstants.PATH_LOGIN_HTML)
+				|| path.equals(AppConstants.PATH_LOGIN)
+				|| path.equals(AppConstants.PATH_LOGIN_WITH_CREDS)
+				|| path.startsWith(AppConstants.PATH_OAUTH2_PREFIX)
+				|| path.equals(AppConstants.PATH_ERROR)
+				|| path.equals(AppConstants.PATH_HEALTH)
+				|| path.equals(AppConstants.PATH_FAVICON)) {
 			return true;
 		}
 
@@ -173,21 +179,23 @@ public class JwtSessionEnforcementFilter extends OncePerRequestFilter {
 	private void deny(HttpServletRequest request, HttpServletResponse response) throws IOException {
 		if (wantsJson(request)) {
 			response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-			response.setContentType("application/json");
-			response.getWriter().write("{\"error\":\"unauthorized\"}");
+			response.setContentType(AppConstants.CONTENT_TYPE_JSON);
+			response.getWriter().write(AppConstants.UNAUTHORIZED_JSON);
 			return;
 		}
-		response.sendRedirect("/login.html");
+		response.sendRedirect(AppConstants.PATH_LOGIN_HTML);
 	}
 
 	private boolean wantsJson(HttpServletRequest request) {
 		if (HttpMethod.GET.matches(request.getMethod())) {
 			String uri = request.getRequestURI();
-			if (uri.endsWith("/stats") || uri.contains("/events/recent") || uri.contains("/events/http-paths")) {
+			if (uri.endsWith(AppConstants.PATH_STATS)
+					|| uri.contains(AppConstants.PATH_EVENTS_RECENT)
+					|| uri.contains(AppConstants.PATH_EVENTS_HTTP_PATHS)) {
 				return true;
 			}
 		}
-		String accept = request.getHeader("Accept");
-		return accept != null && accept.contains("application/json");
+		String accept = request.getHeader(AppConstants.ACCEPT_HEADER);
+		return accept != null && accept.contains(AppConstants.CONTENT_TYPE_JSON);
 	}
 }

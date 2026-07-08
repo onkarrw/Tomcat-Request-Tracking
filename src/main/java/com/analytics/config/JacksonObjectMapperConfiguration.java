@@ -10,11 +10,6 @@ import org.springframework.context.annotation.Primary;
 @Configuration
 public class JacksonObjectMapperConfiguration {
 
-	/**
-	 * Single app-wide mapper: JSR-310 for {@link java.time.Instant} on REST and RabbitMQ
-	 * ({@link org.springframework.amqp.support.converter.Jackson2JsonMessageConverter}). Jackson 2.21+ may not
-	 * register {@link JavaTimeModule} via {@code findAndRegisterModules()} alone.
-	 */
 	@Bean
 	@Primary
 	public ObjectMapper objectMapper() {

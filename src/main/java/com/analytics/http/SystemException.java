@@ -14,4 +14,13 @@ public class SystemException extends RuntimeException {
 		this.httpStatusCode = httpStatusCode;
 	}
 
+	public SystemException(String message, SystemErrorCode errorCode, Integer httpStatusCode, Throwable cause) {
+		super(message, cause);
+		this.errorCode = errorCode;
+		this.httpStatusCode = httpStatusCode;
+	}
+
+	public String getCode() {
+		return errorCode.getCode();
+	}
 }

@@ -1,7 +1,12 @@
-package com.analytics.security;
+package com.analytics.security.flow;
 
 import com.analytics.config.AnalyticsOAuth2Properties;
+import com.analytics.constant.AppConstants;
+import com.analytics.exception.BusinessException;
 import com.analytics.http.Http5Utils;
+import com.analytics.http.SystemErrorCode;
+import com.analytics.security.AbstractAuthFlowService;
+import com.analytics.security.AuthSessionService;
 import com.nimbusds.oauth2.sdk.AuthorizationCode;
 import com.nimbusds.oauth2.sdk.AuthorizationCodeGrant;
 import com.nimbusds.oauth2.sdk.AuthorizationGrant;
@@ -31,28 +36,21 @@ import java.net.URI;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.ResponseCookie;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @ConditionalOnProperty(prefix = "analytics.oauth2", name = "enabled", havingValue = "true")
-public class NimbusOAuth2FlowService {
+public class NimbusOAuth2FlowService extends AbstractAuthFlowService {
 
 	private final AnalyticsOAuth2Properties properties;
-	private final JwtService jwtService;
-	private final SecurityContextRepository securityContextRepository = new HttpSessionSecurityContextRepository();
 
-	public NimbusOAuth2FlowService(AnalyticsOAuth2Properties properties, JwtService jwtService) {
+	public NimbusOAuth2FlowService(AnalyticsOAuth2Properties properties, AuthSessionService authSessionService) {
+		super(authSessionService);
 		this.properties = properties;
-		this.jwtService = jwtService;
 	}
 
 	public URI buildAuthorizationUri(HttpSession session) throws ParseException {
@@ -60,7 +58,7 @@ public class NimbusOAuth2FlowService {
 		URI redirect = URI.create(properties.getRedirectUri());
 		Scope scope = buildScope();
 		State state = new State(UUID.randomUUID().toString());
-		session.setAttribute(OAuth2SessionKeys.OAUTH_STATE, state.getValue());
+		session.setAttribute(AppConstants.OAUTH_STATE_SESSION_KEY, state.getValue());
 
 		AuthorizationRequest request = new AuthorizationRequest.Builder(
 						new ResponseType(ResponseType.Value.CODE), clientId)
@@ -75,10 +73,14 @@ public class NimbusOAuth2FlowService {
 	public void handleOAuthCallback(String code, String state, HttpServletRequest request, HttpServletResponse response)
 			throws Exception {
 		HttpSession session = request.getSession(true);
-		String expected = (String) session.getAttribute(OAuth2SessionKeys.OAUTH_STATE);
-		session.removeAttribute(OAuth2SessionKeys.OAUTH_STATE);
-				if (expected == null || state == null || !expected.equals(state)) {
-			throw new SecurityException("Invalid OAuth state");
+		String expected = (String) session.getAttribute(AppConstants.OAUTH_STATE_SESSION_KEY);
+		session.removeAttribute(AppConstants.OAUTH_STATE_SESSION_KEY);
+		if (expected == null || state == null || !expected.equals(state)) {
+			log.warn("OAuth callback rejected: invalid state");
+			throw new BusinessException(
+					"Invalid OAuth state",
+					SystemErrorCode.OAUTH_INVALID_STATE,
+					HttpStatus.UNAUTHORIZED.value());
 		}
 
 		AuthorizationCode ac = new AuthorizationCode(code);
@@ -94,7 +96,11 @@ public class NimbusOAuth2FlowService {
 
 		if (!tokenResponse.indicatesSuccess()) {
 			TokenErrorResponse err = tokenResponse.toErrorResponse();
-			throw new IllegalStateException("Token endpoint error: " + err.getErrorObject());
+			log.warn("OAuth token endpoint error: {}", err.getErrorObject());
+			throw new BusinessException(
+					"Token endpoint error: " + err.getErrorObject(),
+					SystemErrorCode.OAUTH_TOKEN_EXCHANGE_FAILED,
+					HttpStatus.BAD_GATEWAY.value());
 		}
 
 		Tokens tokens = tokenResponse.toSuccessResponse().getTokens();
@@ -103,34 +109,15 @@ public class NimbusOAuth2FlowService {
 
 		String subject = userInfo.getSubject().getValue();
 		Map<String, Object> extra = new HashMap<>();
-		String emailClaim = userInfo.getStringClaim("email");
+		String emailClaim = userInfo.getStringClaim(AppConstants.CLAIM_EMAIL);
 		if (emailClaim != null) {
-			extra.put("email", emailClaim);
+			extra.put(AppConstants.CLAIM_EMAIL, emailClaim);
 		}
-		String nameClaim = userInfo.getStringClaim("name");
+		String nameClaim = userInfo.getStringClaim(AppConstants.CLAIM_NAME);
 		if (nameClaim != null) {
-			extra.put("name", nameClaim);
+			extra.put(AppConstants.CLAIM_NAME, nameClaim);
 		}
-
-		String appJwt = jwtService.createToken(subject, extra);
-
-		session.setAttribute(properties.getSessionJwtAttributeName(), appJwt);
-
-		var authentication = new UsernamePasswordAuthenticationToken(
-				subject, null, java.util.List.of(new SimpleGrantedAuthority("ROLE_USER")));
-		SecurityContext context = SecurityContextHolder.createEmptyContext();
-		context.setAuthentication(authentication);
-		SecurityContextHolder.setContext(context);
-		securityContextRepository.saveContext(context, request, response);
-
-		ResponseCookie cookie = ResponseCookie.from(properties.getJwtCookieName(), appJwt)
-				.path("/")
-				.httpOnly(true)
-				.secure(properties.isCookieSecure())
-				.sameSite("Lax")
-				.maxAge(properties.getJwtTtl())
-				.build();
-		response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+		establishSession(subject, extra, request, response);
 	}
 
 	private UserInfo fetchUserInfo(AccessToken accessToken) throws Exception {
@@ -139,7 +126,11 @@ public class NimbusOAuth2FlowService {
 				Http5Utils.sendNimbus(new UserInfoRequest(URI.create(properties.getUserInfoUri()), bearer).toHTTPRequest());
 		UserInfoResponse userInfoResponse = UserInfoResponse.parse(httpResponse);
 		if (!userInfoResponse.indicatesSuccess()) {
-			throw new IllegalStateException("UserInfo error: " + userInfoResponse.toErrorResponse().getErrorObject());
+			log.warn("OAuth UserInfo error: {}", userInfoResponse.toErrorResponse().getErrorObject());
+			throw new BusinessException(
+					"UserInfo error: " + userInfoResponse.toErrorResponse().getErrorObject(),
+					SystemErrorCode.OAUTH_USERINFO_FAILED,
+					HttpStatus.BAD_GATEWAY.value());
 		}
 		return userInfoResponse.toSuccessResponse().getUserInfo();
 	}

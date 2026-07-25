@@ -33,7 +33,7 @@ public class CredsLoginController {
 			credsLoginFlowService.login(username, password, request, response);
 			response.sendRedirect(AppConstants.PATH_INSIGHTS_HTML);
 		} catch (Exception e) {
-			log.warn("Credentials login failed: {}", e.getMessage());
+			log.warn("Credentials login failed: {}", e.getMessage()); // keep redirect behavior unchanged
 			response.sendRedirect(
 					AppConstants.PATH_LOGIN_HTML
 							+ "?"
